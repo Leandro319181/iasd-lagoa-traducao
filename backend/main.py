@@ -85,7 +85,11 @@ async def lifespan(app: FastAPI):
     if GROQ_API_KEY:
         groq_transcription_ok = init_groq_transcriber(GROQ_API_KEY)
         stats["groq_transcription"] = groq_transcription_ok
-    translator_ok = translator.init_translator(GROQ_API_KEY, GROQ_MODEL)
+    translator_ok = translator.init_translator(
+        GROQ_API_KEY,
+        GROQ_MODEL,
+        os.getenv("GROQ_FALLBACK_MODEL", "qwen/qwen3.6-27b"),
+    )
     stats["translator_active"] = translator_ok
     _capture_stop_event = start_capture(audio_queue, AUDIO_DEVICE_INDEX)
     process_task = asyncio.create_task(process_loop())
@@ -140,6 +144,20 @@ def broadcast(queues, event):
             pass
 
 
+def _drain_audio_queue() -> int:
+    """Esvazia a fila de captura e apaga os ficheiros .wav descartados do disco."""
+    flushed = 0
+    while not audio_queue.empty():
+        try:
+            path = audio_queue.get_nowait()
+            if path:
+                cleanup_wav(path)
+            flushed += 1
+        except Exception:
+            break
+    return flushed
+
+
 async def process_loop():
     """Lê chunks da fila, processa com Whisper + Kokoro, notifica clientes SSE."""
     while True:
@@ -147,6 +165,7 @@ async def process_loop():
         # CancelledError é BaseException (Python 3.8+), não é apanhado aqui
         try:
             if is_paused:
+                _drain_audio_queue()
                 await asyncio.sleep(0.5)
                 continue
 
@@ -176,13 +195,16 @@ async def process_loop():
                 continue
 
             # 3. Fallback: se Groq falhou, usa Whisper como tradutor
+            groq_error = None
             if text is None:
+                groq_error = translator.last_error or "motivo desconhecido"
                 stats["translator_failures"] += 1
+                stats["last_translator_error"] = groq_error
                 print(f"[FALLBACK] Groq falhou, usando Whisper para: {pt_text[:50]}")
                 alerts.send("⚠️ Tradução Groq falhou — a usar Whisper local (lento).", key="fallback")
                 text = await asyncio.to_thread(whisper_translate_fallback, wav_path)
                 if text is None:
-                    await asyncio.to_thread(history.log_block, None, pt_text, None, "translation_failed")
+                    await asyncio.to_thread(history.log_block, None, pt_text, None, "translation_failed", groq_error)
                     await asyncio.to_thread(cleanup_wav, wav_path)
                     continue
 
@@ -210,7 +232,7 @@ async def process_loop():
 
             broadcast(clients, member_event)
             broadcast(operator_clients, operator_event)
-            await asyncio.to_thread(history.log_block, seq, pt_text, text, "ok")
+            await asyncio.to_thread(history.log_block, seq, pt_text, text, "ok", groq_error)
 
             # 6. Enfileira o TTS (processado em ordem pelo tts_loop)
             await tts_queue.put((seq, text, current_voice))
@@ -228,10 +250,21 @@ async def process_loop():
                     pass
 
 
+MAX_TTS_QUEUE = 3
+
+
 async def tts_loop():
     """Gera o áudio TTS fora do caminho crítico, em ordem, e avisa os clientes."""
     while True:
         seq, text, voice = await tts_queue.get()
+        # Se acumulou demasiados blocos à espera de voz, salta os mais antigos
+        # para o áudio não ficar atrasado em relação ao orador.
+        while tts_queue.qsize() >= MAX_TTS_QUEUE:
+            try:
+                await asyncio.to_thread(history.mark_audio, seq, False)
+                seq, text, voice = tts_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         audio_id = await asyncio.to_thread(text_to_speech, text, voice)
         await asyncio.to_thread(history.mark_audio, seq, bool(audio_id))
         if not audio_id:
@@ -304,11 +337,8 @@ _auto_stop_task = None
 def _resume_translation(reason: str):
     global is_paused
     is_paused = False
-    while not audio_queue.empty():
-        try:
-            audio_queue.get_nowait()
-        except Exception:
-            break
+    translator.reset_context()
+    _drain_audio_queue()
     print(f"[CONTROLO] Tradução retomada ({reason}) — fila de áudio limpa")
 
 
@@ -461,13 +491,7 @@ async def control_resume():
 @app.post("/control/flush-queue")
 async def control_flush_queue():
     """Esvazia a fila de áudio acumulado (usar antes de retomar)."""
-    flushed = 0
-    while not audio_queue.empty():
-        try:
-            audio_queue.get_nowait()
-            flushed += 1
-        except Exception:
-            break
+    flushed = _drain_audio_queue()
     print(f"[CONTROLO] Fila esvaziada: {flushed} chunks descartados")
     return JSONResponse({"flushed": flushed})
 

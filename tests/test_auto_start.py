@@ -71,3 +71,12 @@ async def test_operador_inicia_sem_membros_pausa_apos_atraso(monkeypatch):
     assert main.is_paused is False
     await asyncio.sleep(0.15)
     assert main.is_paused is True
+
+
+def test_drain_audio_queue_apaga_ficheiros_wav(tmp_path):
+    wav = tmp_path / "orfao.wav"
+    wav.write_bytes(b"RIFF")
+    main.audio_queue.put(str(wav))
+    removidos = main._drain_audio_queue()
+    assert removidos == 1
+    assert not wav.exists()

@@ -22,7 +22,13 @@ audioEl.addEventListener('error', function () {
     playNext();
 });
 
+var MAX_AUDIO_QUEUE = 3;
+
 function playAudio(audioId) {
+    // Se acumulou demasiados áudios à espera, descarta os mais antigos para não atrasar
+    while (audioQueue.length >= MAX_AUDIO_QUEUE) {
+        audioQueue.shift();
+    }
     audioQueue.push(audioId);
     if (audioState === 'idle') {
         playNext();

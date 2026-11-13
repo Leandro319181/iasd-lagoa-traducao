@@ -9,13 +9,31 @@ import time
 import traceback
 from typing import Optional
 import alerts
+from segmenter import SpeechSegmenter
 
 # Configurações de áudio
 RATE = 16000        # Taxa de amostragem: 16kHz (adequado para voz)
 CHANNELS = 1        # Mono (um canal — mais simples e suficiente para voz)
 FORMAT = pyaudio.paInt16   # Formato de 16 bits
 CHUNK = 1024        # Tamanho de cada pedaço lido do microfone
-RECORD_SECONDS = 5  # Duração de cada chunk gravado
+
+
+def _chunk_seconds() -> int:
+    """Duração de cada bloco gravado, lida de CHUNK_SECONDS no .env (2 a 15 s)."""
+    try:
+        value = int(os.getenv("CHUNK_SECONDS", "5"))
+    except ValueError:
+        return 5
+    return value if 2 <= value <= 15 else 5
+
+
+RECORD_SECONDS = _chunk_seconds()   # só usado no modo antigo (VAD_ENABLED=0)
+
+
+def _vad_enabled() -> bool:
+    """Cortar nas pausas da fala (padrão). VAD_ENABLED=0 no .env volta
+    aos blocos fixos de CHUNK_SECONDS segundos."""
+    return os.getenv("VAD_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def list_audio_devices():
@@ -60,7 +78,8 @@ def _get_channels(p: pyaudio.PyAudio, device_index: Optional[int]) -> int:
 def _capture_loop(output_queue: queue.Queue, device_index: Optional[int], stop_event: threading.Event):
     """
     Loop de captura que roda em uma thread separada.
-    Captura chunks de RECORD_SECONDS segundos e coloca na fila.
+    Coloca na fila um .wav por bloco: cortado nas pausas da fala (padrão)
+    ou de RECORD_SECONDS segundos fixos (VAD_ENABLED=0).
     Para quando stop_event é ativado.
     """
     p = pyaudio.PyAudio()
@@ -88,21 +107,25 @@ def _capture_loop(output_queue: queue.Queue, device_index: Optional[int], stop_e
         alerts.send(f"🚨 Microfone não abre (device_index={device_index}).", key="mic_open")
         raise RuntimeError(f"Não foi possível abrir o microfone (device_index={device_index}). Verifique o AUDIO_DEVICE_INDEX no .env")
 
-    print(f"Capturando áudio... (chunks de {RECORD_SECONDS}s, canais={channels})")
+    use_vad = _vad_enabled()
+    segmenter = SpeechSegmenter(rate=RATE, frame_samples=CHUNK) if use_vad else None
+    mode = "corte nas pausas" if use_vad else f"blocos fixos de {RECORD_SECONDS}s"
+    print(f"Capturando áudio... ({mode}, canais={channels})")
 
     consecutive_errors = 0
     try:
         while not stop_event.is_set():
             try:
-                frames = []
-
-                # Lê RECORD_SECONDS segundos de áudio
-                for _ in range(int(RATE / CHUNK * RECORD_SECONDS)):
-                    if stop_event.is_set():
-                        break
-                    print("Lendo chunk...")
+                if use_vad:
                     data = stream.read(CHUNK, exception_on_overflow=False)
-                    frames.append(data)
+                    frames = segmenter.feed(data)
+                else:
+                    frames = []
+                    for _ in range(int(RATE / CHUNK * RECORD_SECONDS)):
+                        if stop_event.is_set():
+                            break
+                        data = stream.read(CHUNK, exception_on_overflow=False)
+                        frames.append(data)
 
                 if frames:
                     wav_path = _save_wav(frames, p, channels)

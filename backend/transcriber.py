@@ -6,6 +6,7 @@ e Whisper local como fallback.
 from __future__ import annotations
 from typing import Optional, Tuple
 import os
+import time
 import whisper
 import threading
 import alerts
@@ -241,35 +242,46 @@ def transcribe_audio(wav_path: str) -> Optional[str]:
 
     # 1. ── Groq Whisper API (qualidade máxima, sem usar RAM local) ──
     if _groq_client is not None:
-        try:
-            with open(wav_path, "rb") as audio_file:
-                transcription = _groq_client.audio.transcriptions.create(
-                    file=(os.path.basename(wav_path), audio_file, "audio/wav"),
-                    model="whisper-large-v3-turbo",
-                    language="pt",
-                    prompt=THEOLOGICAL_PROMPT_PT,   # ← vocabulário teológico
-                    response_format="text",
-                    temperature=0.0,
-                )
-            # response_format="text" devolve a string diretamente
-            text = (transcription if isinstance(transcription, str) else str(transcription)).strip()
+        for attempt in (1, 2):
+            try:
+                with open(wav_path, "rb") as audio_file:
+                    transcription = _groq_client.audio.transcriptions.create(
+                        file=(os.path.basename(wav_path), audio_file, "audio/wav"),
+                        model="whisper-large-v3-turbo",
+                        language="pt",
+                        prompt=THEOLOGICAL_PROMPT_PT,   # ← vocabulário teológico
+                        response_format="text",
+                        temperature=0.0,
+                    )
+                # response_format="text" devolve a string diretamente
+                text = (transcription if isinstance(transcription, str) else str(transcription)).strip()
 
-            is_halluc, reason = _is_hallucination(text, 0.0)
-            if is_halluc:
-                print(f"[ANTI-ALUCINAÇÃO/GROQ] Descartado: {reason} | texto: '{text[:60]}'")
-                return None
+                is_halluc, reason = _is_hallucination(text, 0.0)
+                if is_halluc:
+                    print(f"[ANTI-ALUCINAÇÃO/GROQ] Descartado: {reason} | texto: '{text[:60]}'")
+                    return None
 
-            print(f"[TRANSCRITOR/GROQ] ✅ {text[:70]}...")
-            return text
+                print(f"[TRANSCRITOR/GROQ] ✅ {text[:70]}...")
+                return text
 
-        except Exception as e:
-            err = str(e)
-            if "400" in err or "invalid_request" in err or "invalid_prompt" in err:
-                print(f"[TRANSCRITOR] ❌ GROQ REJEITOU O PEDIDO (erro de configuração, "
-                      f"vai repetir em todos os blocos): {e}")
-                alerts.send(f"🚨 Groq REJEITOU a transcrição (configuração): {str(e)[:300]}", key="groq_rejected")
-            print(f"[TRANSCRITOR] ⚠️  Falha Groq Whisper, usando local: {e}")
-            alerts.send(f"⚠️ Transcrição Groq falhou: {str(e)[:300]}", key="groq_whisper")
+            except Exception as e:
+                err = str(e)
+                is_429 = getattr(e, "status_code", None) == 429 or "429" in err
+                if attempt == 1 and is_429:
+                    try:
+                        wait = max(0.0, min(float(e.response.headers.get("retry-after")), 3.0))
+                    except Exception:
+                        wait = 1.5
+                    print(f"[TRANSCRITOR] Limite do Groq (429), a repetir em {wait:.1f}s")
+                    time.sleep(wait)
+                    continue
+                if "400" in err or "invalid_request" in err or "invalid_prompt" in err:
+                    print(f"[TRANSCRITOR] ❌ GROQ REJEITOU O PEDIDO (erro de configuração, "
+                          f"vai repetir em todos os blocos): {e}")
+                    alerts.send(f"🚨 Groq REJEITOU a transcrição (configuração): {str(e)[:300]}", key="groq_rejected")
+                print(f"[TRANSCRITOR] ⚠️  Falha Groq Whisper, usando local: {e}")
+                alerts.send(f"⚠️ Transcrição Groq falhou: {str(e)[:300]}", key="groq_whisper")
+                break
 
     # 2. ── Fallback: Whisper local ──
     if _ensure_model() is None:

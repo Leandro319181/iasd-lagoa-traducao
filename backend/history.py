@@ -27,23 +27,29 @@ def init_db(path: str = "logs/historico.db"):
                     pt_text    TEXT,
                     en_text    TEXT,
                     status     TEXT NOT NULL,
-                    has_audio  INTEGER
+                    has_audio  INTEGER,
+                    error      TEXT
                 )
             """)
+            # Bases de dados antigas não têm a coluna 'error': acrescentar.
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(blocks)")]
+            if "error" not in columns:
+                conn.execute("ALTER TABLE blocks ADD COLUMN error TEXT")
     print(f"[HISTÓRICO] SQLite pronto em '{_db_path}'.")
 
 
 def log_block(seq: Optional[int], pt_text: Optional[str],
-              en_text: Optional[str], status: str):
-    """Grava um bloco. status: 'ok' | 'hallucination' | 'noise' | 'translation_failed'."""
+              en_text: Optional[str], status: str, error: Optional[str] = None):
+    """Grava um bloco. status: 'ok' | 'hallucination' | 'noise' | 'translation_failed'.
+    error: motivo da falha do tradutor principal (mesmo que o fallback tenha salvo o bloco)."""
     created_at = time.strftime("%Y-%m-%d %H:%M:%S")
     try:
         with _lock:
             with sqlite3.connect(_db_path, timeout=5) as conn:
                 conn.execute(
-                    "INSERT INTO blocks (seq, created_at, pt_text, en_text, status, has_audio) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (seq, created_at, pt_text, en_text, status, None),
+                    "INSERT INTO blocks (seq, created_at, pt_text, en_text, status, has_audio, error) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (seq, created_at, pt_text, en_text, status, None, error or None),
                 )
     except Exception as e:
         print(f"[HISTÓRICO] ❌ Falha ao gravar bloco: {e}")
