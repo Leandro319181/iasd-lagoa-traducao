@@ -127,6 +127,15 @@ def test_portugues_duas_vezes_guarda_motivo():
     assert "português" in translator.last_error
 
 
+def test_portugues_duas_vezes_devolve_none_e_define_pt_output_error():
+    with patch.object(translator, "_client", _client(PT_LONGO, PT_LONGO)), \
+         patch.object(translator.alerts, "send") as mock_alert:
+        r = translator.translate_pt_to_en(PT_LONGO)
+    assert r is None
+    assert translator.last_error == translator.PT_OUTPUT_ERROR
+    mock_alert.assert_not_called()
+
+
 def test_prompt_cabe_no_limite_gratuito():
     """O prompt vai em TODOS os blocos: mantê-lo curto evita rebentar o limite de tokens/min."""
     assert len(translator.SYSTEM_PROMPT) < 4200

@@ -73,6 +73,17 @@ async def test_operador_inicia_sem_membros_pausa_apos_atraso(monkeypatch):
     assert main.is_paused is True
 
 
+@pytest.mark.asyncio
+async def test_pausa_automatica_envia_resumo(monkeypatch):
+    enviados = []
+    monkeypatch.setattr(main, "AUTO_STOP_DELAY", 0.05)
+    monkeypatch.setattr(main.alerts, "send", lambda msg, **kw: enviados.append(msg))
+    q = _liga()
+    _desliga(q)
+    await asyncio.sleep(0.15)
+    assert any("Resumo:" in msg and "Blocos traduzidos" in msg for msg in enviados)
+
+
 def test_drain_audio_queue_apaga_ficheiros_wav(tmp_path):
     wav = tmp_path / "orfao.wav"
     wav.write_bytes(b"RIFF")

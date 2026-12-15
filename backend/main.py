@@ -75,6 +75,16 @@ def _on_process_loop_done(task: asyncio.Task):
         traceback.print_exception(type(exc), exc, exc.__traceback__)
 
 
+def _build_summary(title: str) -> str:
+    return (
+        f"{title}\n"
+        f"Blocos traduzidos: {stats.get('chunks_processed', 0)}\n"
+        f"Falhas de tradução: {stats.get('translator_failures', 0)}\n"
+        f"Alucinações filtradas: {stats.get('hallucinations_filtered', 0)}\n"
+        f"Falhas de voz (TTS): {stats.get('tts_failures', 0)}"
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _capture_stop_event
@@ -104,14 +114,7 @@ async def lifespan(app: FastAPI):
         f"Transcrição Groq: {'OK' if stats.get('groq_transcription') else 'FALHOU'}"
     )
     yield
-    alerts.send(
-        "⏹ Servidor parado. Resumo:\n"
-        f"Blocos traduzidos: {stats.get('chunks_processed', 0)}\n"
-        f"Falhas de tradução: {stats.get('translator_failures', 0)}\n"
-        f"Alucinações filtradas: {stats.get('hallucinations_filtered', 0)}\n"
-        f"Falhas de voz (TTS): {stats.get('tts_failures', 0)}",
-        wait=True,
-    )
+    alerts.send(_build_summary("⏹ Servidor parado. Resumo:"), wait=True)
     if _capture_stop_event:
         _capture_stop_event.set()
     process_task.cancel()
@@ -201,7 +204,10 @@ async def process_loop():
                 stats["translator_failures"] += 1
                 stats["last_translator_error"] = groq_error
                 print(f"[FALLBACK] Groq falhou, usando Whisper para: {pt_text[:50]}")
-                alerts.send("⚠️ Tradução Groq falhou — a usar Whisper local (lento).", key="fallback")
+                if groq_error == translator.PT_OUTPUT_ERROR:
+                    alerts.send("⚠️ Tradução saiu em português — bloco refeito com o Whisper local.", key="fallback_pt")
+                else:
+                    alerts.send("⚠️ Tradução Groq falhou — a usar Whisper local (lento).", key="fallback")
                 text = await asyncio.to_thread(whisper_translate_fallback, wav_path)
                 if text is None:
                     await asyncio.to_thread(history.log_block, None, pt_text, None, "translation_failed", groq_error)
@@ -353,7 +359,7 @@ async def _auto_stop_after_delay():
         await asyncio.sleep(AUTO_STOP_DELAY)
         if len(clients) == 0 and not is_paused:
             _pause_translation("auto: sem membros há 3 min")
-            alerts.send("⏸ Tradução pausou sozinha (sem irmãos há 3 min)")
+            alerts.send(_build_summary("⏸ Tradução pausou sozinha (sem irmãos há 3 min). Resumo:"))
     except asyncio.CancelledError:
         pass
 

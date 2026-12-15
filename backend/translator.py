@@ -21,6 +21,7 @@ _fallback_model: Optional[str] = None
 # Motivo da última falha (ou "" se a última tradução correu bem).
 # O main.py grava isto no histórico para se saber PORQUE um bloco se perdeu.
 last_error: str = ""
+PT_OUTPUT_ERROR = "tradução saiu em português 2 vezes"
 # Espera máxima antes de repetir um pedido recusado por limite (HTTP 429).
 _MAX_RATE_LIMIT_WAIT = 3.0
 
@@ -282,9 +283,8 @@ def translate_pt_to_en(text: str) -> Optional[str]:
                 _remember(text, retry)
             return retry
         print(f"[TRADUTOR] Falha na 2ª tentativa, descartando bloco: {translated[:60]}...")
-        alerts.send("⚠️ Bloco descartado: tradução saiu em português 2 vezes.", key="pt_discard")
         if not last_error:
-            last_error = "tradução saiu em português 2 vezes"
+            last_error = PT_OUTPUT_ERROR
         return None
 
     _remember(text, translated)
