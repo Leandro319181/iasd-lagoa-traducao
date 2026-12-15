@@ -175,6 +175,20 @@ function connect() {
             return;
         }
 
+        if (data.action === 'worship') {
+            if (data.on) {
+                transcriptEl.textContent = '🎵 Worship in progress — translation resumes after the song';
+                transcriptEl.classList.remove('waiting');
+                audioQueue = [];
+                audioEl.pause();
+                audioState = 'idle';
+            } else {
+                transcriptEl.textContent = 'Translation resumed…';
+                transcriptEl.classList.remove('waiting');
+            }
+            return;
+        }
+
         if (data.text) {
             transcriptEl.textContent = data.text;
             transcriptEl.classList.remove('waiting');

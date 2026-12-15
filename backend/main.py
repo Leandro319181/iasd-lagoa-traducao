@@ -50,6 +50,9 @@ operator_clients: list = []   # asyncio.Queue por cliente SSE operador
 audio_files: dict = {}        # audio_id -> timestamp
 current_voice: str = "female"
 is_paused: bool = True   # inicia parado — operador clica "Iniciar" pra começar
+worship_mode: bool = False
+_worship_task = None
+WORSHIP_MAX_SECONDS = int(os.getenv("WORSHIP_MAX_MINUTES", "10")) * 60
 _capture_stop_event = None
 _restart_lock = asyncio.Lock()
 stats: dict = {
@@ -168,6 +171,11 @@ async def process_loop():
         # CancelledError é BaseException (Python 3.8+), não é apanhado aqui
         try:
             if is_paused:
+                _drain_audio_queue()
+                await asyncio.sleep(0.5)
+                continue
+
+            if worship_mode:
                 _drain_audio_queue()
                 await asyncio.sleep(0.5)
                 continue
@@ -457,6 +465,7 @@ async def status():
     """Estado actual do servidor para o painel do operador."""
     return JSONResponse({
         "is_paused": is_paused,
+        "worship": worship_mode,
         "clients": len(clients),
         "voice": current_voice,
         "device_index": AUDIO_DEVICE_INDEX,
@@ -480,6 +489,54 @@ async def set_voice(request: Request):
 async def control_pause():
     _pause_translation("operador")
     return JSONResponse({"paused": True})
+
+
+def _stop_worship():
+    global worship_mode, _worship_task
+    worship_mode = False
+    if _worship_task is not None and not _worship_task.done():
+        try:
+            if _worship_task is not asyncio.current_task():
+                _worship_task.cancel()
+        except RuntimeError:
+            _worship_task.cancel()
+    _worship_task = None
+    translator.reset_context()
+    _drain_audio_queue()
+    event = json.dumps({"action": "worship", "on": False})
+    broadcast(clients, event)
+    broadcast(operator_clients, event)
+
+
+async def _worship_timeout():
+    try:
+        await asyncio.sleep(WORSHIP_MAX_SECONDS)
+        if worship_mode:
+            _stop_worship()
+            mins = max(1, round(WORSHIP_MAX_SECONDS / 60))
+            alerts.send(f"🎵 Modo louvor desligou sozinho após {mins} min — tradução retomada.")
+    except asyncio.CancelledError:
+        pass
+
+
+@app.post("/control/worship")
+async def control_worship(request: Request):
+    global worship_mode, _worship_task
+    body = await request.json()
+    on = bool(body.get("on", False))
+    if on:
+        worship_mode = True
+        translator.reset_context()
+        _drain_audio_queue()
+        event = json.dumps({"action": "worship", "on": True})
+        broadcast(clients, event)
+        broadcast(operator_clients, event)
+        if _worship_task is not None and not _worship_task.done():
+            _worship_task.cancel()
+        _worship_task = asyncio.create_task(_worship_timeout())
+    else:
+        _stop_worship()
+    return JSONResponse({"worship": worship_mode})
 
 
 @app.post("/control/resume")

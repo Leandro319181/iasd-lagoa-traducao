@@ -1,4 +1,5 @@
 var isPaused    = true;
+var isWorship   = false;
 var currentVoice = 'female';
 var MAX_SUBTITLES = 10;
 
@@ -34,6 +35,7 @@ function pollStatus() {
                 btn.className   = 'btn-primary';
             }
             currentVoice = data.voice;
+            updateWorshipButton(data.worship);
 
             // Sincroniza o dropdown de áudio se ainda não estiver definido
             var devSelect = document.getElementById('device-select');
@@ -74,6 +76,11 @@ function connect() {
 
         if (data.action === 'reload') {
             location.reload(true);
+            return;
+        }
+
+        if (data.action === 'worship') {
+            updateWorshipButton(data.on);
             return;
         }
 
@@ -144,6 +151,30 @@ function togglePause() {
             .then(function() { pollStatus(); })
             .catch(function(err) { alert('Erro: ' + err.message); });
     }
+}
+
+function updateWorshipButton(on) {
+    isWorship = !!on;
+    var btn = document.getElementById('btn-worship');
+    if (!btn) return;
+    if (isWorship) {
+        btn.textContent = '🎵 Louvor ATIVO — clicar para voltar à tradução';
+        btn.className   = 'btn-worship';
+    } else {
+        btn.textContent = '🎵 Louvor';
+        btn.className   = 'btn-neutral';
+    }
+}
+
+function toggleWorship() {
+    fetch('/control/worship', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ on: !isWorship })
+    })
+    .then(function (res) { return res.json(); })
+    .then(function (data) { updateWorshipButton(data.worship); })
+    .catch(function (err) { alert('Erro: ' + err.message); });
 }
 
 function restartCapture() {

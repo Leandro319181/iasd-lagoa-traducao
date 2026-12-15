@@ -1,4 +1,4 @@
-var CACHE = 'iasd-v6';
+var CACHE = 'iasd-v7';
 var STATIC = ['/', '/static/style.css', '/static/script.js', '/static/manifest.json', '/static/icon.jpg', '/static/icon-512.png', '/static/apple-touch-icon.png', '/static/keepawake.mp4'];
 
 self.addEventListener('install', function (e) {
