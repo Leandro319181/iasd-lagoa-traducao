@@ -72,13 +72,53 @@ function requestWakeLock() {
     });
 }
 
+function startKeepAwake() {
+    if ('wakeLock' in navigator) {
+        requestWakeLock();
+    } else {
+        var v = document.getElementById('keepawake');
+        if (v) {
+            var p = v.play();
+            if (p && p.catch) {
+                p.catch(function (err) {
+                    console.warn('[KeepAwake] play() bloqueado:', err && err.message ? err.message : err);
+                });
+            }
+        }
+    }
+}
+
+// --- Ecrã inicial (toque para desbloquear áudio + manter ecrã ligado) ---
+var SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function startSession() {
+    startKeepAwake();
+    if (audioState === 'idle') {
+        audioEl.src = SILENT_WAV;
+        var p = audioEl.play();
+        if (p && p.then) {
+            p.then(function () {
+                audioEl.pause();
+                if (audioQueue.length > 0 && audioEnabled) {
+                    playNext();
+                }
+            }).catch(function () {});
+        }
+    }
+    var overlay = document.getElementById('start-overlay');
+    if (overlay) {
+        overlay.style.display = 'none';
+    }
+}
+
 document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') {
-        requestWakeLock();
+        startKeepAwake();
+        if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+            connect();
+        }
     }
 });
-
-requestWakeLock();
 
 // Registar Service Worker (PWA)
 if ('serviceWorker' in navigator) {

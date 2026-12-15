@@ -59,6 +59,10 @@
 </style>
 </head>
 <body>
+    <div id="start-overlay" class="start-overlay">
+        <button id="start-btn" class="start-btn" type="button" onclick="startSession()">▶ Tap to start</button>
+        <p class="start-hint">Keep this page open. The screen will stay on.</p>
+    </div>
     <div class="container">
 
         <header class="header">
@@ -96,5 +100,7 @@
 
     </div>
     <script src="/static/script.js"></script>
+    <video id="keepawake" src="/static/keepawake.mp4" muted playsinline loop
+           style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;"></video>
 </body>
 </html>

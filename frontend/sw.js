@@ -1,5 +1,5 @@
-var CACHE = 'iasd-v4';
-var STATIC = ['/', '/static/style.css', '/static/script.js', '/static/manifest.json', '/static/icon.jpg'];
+var CACHE = 'iasd-v5';
+var STATIC = ['/', '/static/style.css', '/static/script.js', '/static/manifest.json', '/static/icon.jpg', '/static/keepawake.mp4'];
 
 self.addEventListener('install', function (e) {
     e.waitUntil(
