@@ -503,7 +503,7 @@ def _stop_worship():
     _worship_task = None
     translator.reset_context()
     _drain_audio_queue()
-    event = json.dumps({"action": "worship", "on": False})
+    event = json.dumps({"action": "worship", "on": False, "paused": is_paused})
     broadcast(clients, event)
     broadcast(operator_clients, event)
 

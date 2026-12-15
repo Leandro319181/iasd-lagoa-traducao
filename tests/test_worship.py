@@ -1,4 +1,5 @@
 import asyncio
+import json
 from unittest.mock import MagicMock
 import pytest
 import main
@@ -82,3 +83,16 @@ def test_primeiro_membro_nao_desliga_modo_louvor():
     main._on_member_connected()
     assert main.is_paused is False
     assert main.worship_mode is True
+
+
+def test_stop_worship_envia_paused_true_quando_pausado(monkeypatch):
+    q = asyncio.Queue()
+    monkeypatch.setattr(main, "clients", [q])
+    monkeypatch.setattr(main, "operator_clients", [])
+    monkeypatch.setattr(main, "is_paused", True)
+    monkeypatch.setattr(main, "worship_mode", True)
+
+    main._stop_worship()
+
+    payload = json.loads(q.get_nowait())
+    assert payload == {"action": "worship", "on": False, "paused": True}

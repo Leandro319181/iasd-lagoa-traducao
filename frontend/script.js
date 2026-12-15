@@ -183,7 +183,9 @@ function connect() {
                 audioEl.pause();
                 audioState = 'idle';
             } else {
-                transcriptEl.textContent = 'Translation resumed…';
+                transcriptEl.textContent = data.paused
+                    ? 'Waiting for the service to begin...'
+                    : 'Translation resumed…';
                 transcriptEl.classList.remove('waiting');
             }
             return;
