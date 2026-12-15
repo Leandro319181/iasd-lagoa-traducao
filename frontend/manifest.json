@@ -1,6 +1,6 @@
 {
-  "name": "App Tradutor IASD Lagoa",
-  "short_name": "Tradutor IASD",
+  "name": "IASD Lagoa – Live Translation",
+  "short_name": "Church Translation",
   "description": "Tradução ao vivo PT → EN para membros anglófonos da IASD Lagoa",
   "start_url": "/",
   "display": "standalone",
@@ -8,10 +8,10 @@
   "theme_color": "#1a3a6b",
   "icons": [
     {
-      "src": "/static/icon.jpg",
+      "src": "/static/icon-512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
