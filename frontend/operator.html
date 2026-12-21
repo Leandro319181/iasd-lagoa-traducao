@@ -57,10 +57,15 @@
         .control-group { margin-bottom: 20px; }
         .control-select { width: 100%; padding: 12px; background: #111; border: 1px solid #333; color: #fff; border-radius: 8px; font-size: 0.9rem; margin-top: 8px; cursor: pointer; }
         .help-text { font-size: 0.7rem; color: #666; margin-top: 6px; }
+        .state-banner { width: 100%; padding: 24px; border-radius: 12px; text-align: center; font-size: 1.8rem; font-weight: bold; margin-bottom: 20px; color: #fff; background: #2a2a2a; }
+        .state-on      { background: #1f7a1f; color: #fff; }
+        .state-off     { background: #8a1c1c; color: #fff; }
+        .state-worship { background: #6b21a8; color: #fff; }
     </style>
 </head>
 <body>
     <h1>⚙ Painel do Operador — IASD Lagoa</h1>
+    <div id="state-banner" class="state-banner">A carregar…</div>
     <div id="server-status">A conectar...</div>
     <div id="update-banner" class="hidden">
         <div class="update-text">
@@ -104,7 +109,7 @@
         </div>
 
         <div class="btn-grid">
-            <button id="btn-pause" class="btn-success" onclick="togglePause()">▶ Iniciar Tradução</button>
+            <button id="btn-pause" class="btn-success" onclick="togglePause()">▶ Ligar tradução</button>
             <button class="btn-warning" onclick="restartCapture()">🔄 Reiniciar Microfone</button>
             <button id="btn-worship" class="btn-neutral" onclick="toggleWorship()" style="grid-column: span 2; font-size: 1rem; padding: 15px;">🎵 Louvor</button>
             <button id="btn-female" class="btn-neutral" onclick="setVoice('female')">👩 Voz Feminina</button>

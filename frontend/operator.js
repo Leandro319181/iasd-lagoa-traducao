@@ -28,14 +28,15 @@ function pollStatus() {
             isPaused     = data.is_paused;
             var btn = document.getElementById('btn-pause');
             if (isPaused) {
-                btn.textContent = '▶ Iniciar Tradução';
+                btn.textContent = '▶ Ligar tradução';
                 btn.className   = 'btn-success';
             } else {
-                btn.textContent = '⏸ Pausar Tradução';
+                btn.textContent = '⏸ Parar tradução';
                 btn.className   = 'btn-primary';
             }
             currentVoice = data.voice;
             updateWorshipButton(data.worship);
+            updateStateBanner(data.is_paused, data.worship);
 
             // Sincroniza o dropdown de áudio se ainda não estiver definido
             var devSelect = document.getElementById('device-select');
@@ -51,6 +52,11 @@ function pollStatus() {
         .catch(function () {
             document.getElementById('capture-status').textContent = '🔴 Sem resposta';
             serverStatus.textContent = 'Erro — servidor offline?';
+            var banner = document.getElementById('state-banner');
+            if (banner) {
+                banner.className   = 'state-banner';
+                banner.textContent = '⚠ SERVIDOR SEM RESPOSTA — reiniciar a app Tradução IASD';
+            }
         });
 }
 
@@ -153,17 +159,34 @@ function togglePause() {
     }
 }
 
+function updateStateBanner(isPaused, isWorship) {
+    var banner = document.getElementById('state-banner');
+    if (!banner) return;
+    if (isWorship) {
+        banner.className   = 'state-banner state-worship';
+        banner.textContent = '🎵 LOUVOR — tradução suspensa';
+    } else if (isPaused) {
+        banner.className   = 'state-banner state-off';
+        banner.textContent = '⏸ TRADUÇÃO PARADA';
+    } else {
+        banner.className   = 'state-banner state-on';
+        banner.textContent = '🟢 A TRADUZIR — os irmãos estão a receber';
+    }
+}
+
 function updateWorshipButton(on) {
     isWorship = !!on;
     var btn = document.getElementById('btn-worship');
-    if (!btn) return;
-    if (isWorship) {
-        btn.textContent = '🎵 Louvor ATIVO — clicar para voltar à tradução';
-        btn.className   = 'btn-worship';
-    } else {
-        btn.textContent = '🎵 Louvor';
-        btn.className   = 'btn-neutral';
+    if (btn) {
+        if (isWorship) {
+            btn.textContent = '🎵 Louvor ATIVO — clicar para voltar à tradução';
+            btn.className   = 'btn-worship';
+        } else {
+            btn.textContent = '🎵 Louvor';
+            btn.className   = 'btn-neutral';
+        }
     }
+    updateStateBanner(isPaused, isWorship);
 }
 
 function toggleWorship() {
@@ -173,7 +196,10 @@ function toggleWorship() {
         body: JSON.stringify({ on: !isWorship })
     })
     .then(function (res) { return res.json(); })
-    .then(function (data) { updateWorshipButton(data.worship); })
+    .then(function (data) {
+        updateWorshipButton(data.worship);
+        pollStatus();
+    })
     .catch(function (err) { alert('Erro: ' + err.message); });
 }
 
