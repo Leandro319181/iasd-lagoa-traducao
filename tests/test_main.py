@@ -210,3 +210,73 @@ def test_cache_control_frontend_assets(client_v2):
     assert res_img.status_code == 200
     assert res_img.headers.get("cache-control") != "no-cache"
     assert "cache-control" not in res_img.headers
+
+
+def test_shutdown_envia_relatorio_e_chama_exit(client_v2, monkeypatch):
+    """POST /control/shutdown com blocos envia relatório com wait=True, regista report_sent e chama os._exit."""
+    import time
+    import main
+
+    enviados = []
+    eventos = []
+    exits = []
+    sample_report = {
+        "date": "2026-04-12",
+        "ok": 5,
+        "whisper_fallbacks": 0,
+        "translation_failed": 0,
+        "filtered": 0,
+        "tts_failures": 0,
+        "first_ok": "2026-04-12 09:30:00",
+        "last_ok": "2026-04-12 11:00:00",
+        "top_errors": [],
+        "server_starts": 1,
+        "peak_members": 3,
+        "worship_count": 0,
+        "worship_minutes": 0,
+    }
+
+    real_strftime = time.strftime
+    monkeypatch.setattr(main, "_SHUTDOWN_EXIT_DELAY", 0.01)
+    monkeypatch.setattr(main.time, "strftime", lambda fmt, *a: real_strftime(fmt, *a) if a else "2026-04-12")
+    monkeypatch.setattr(main.history, "daily_report", lambda d: sample_report)
+    monkeypatch.setattr(main.history, "log_event", lambda kind, detail=None: eventos.append((kind, detail)))
+    monkeypatch.setattr(main.alerts, "send", lambda msg, *a, **kw: enviados.append((msg, kw.get("wait"))))
+    monkeypatch.setattr(main.os, "_exit", lambda code: exits.append(code))
+
+    res = client_v2.post("/control/shutdown")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "report_sent": True}
+    assert any("Relatório do culto" in msg and wait is True for msg, wait in enviados)
+    assert ("report_sent", "2026-04-12") in eventos
+    assert ("shutdown", "operador") in eventos
+
+    time.sleep(0.05)
+    assert exits == [0]
+
+
+def test_shutdown_sem_relatorio_envia_mensagem_simples(client_v2, monkeypatch):
+    """POST /control/shutdown com relatório já enviado (None) envia aviso simples e não repete relatório."""
+    import time
+    import main
+
+    enviados = []
+    eventos = []
+    exits = []
+
+    monkeypatch.setattr(main, "_SHUTDOWN_EXIT_DELAY", 0.01)
+    monkeypatch.setattr(main.time, "strftime", lambda fmt: "2026-04-12")
+    monkeypatch.setattr(main.history, "daily_report", lambda d: None)
+    monkeypatch.setattr(main.history, "log_event", lambda kind, detail=None: eventos.append((kind, detail)))
+    monkeypatch.setattr(main.alerts, "send", lambda msg, *a, **kw: enviados.append((msg, kw.get("wait"))))
+    monkeypatch.setattr(main.os, "_exit", lambda code: exits.append(code))
+
+    res = client_v2.post("/control/shutdown")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "report_sent": False}
+    assert enviados == [("⏹ Culto terminado pelo operador.", True)]
+    assert not any(kind == "report_sent" for kind, _ in eventos)
+    assert ("shutdown", "operador") in eventos
+
+    time.sleep(0.05)
+    assert exits == [0]

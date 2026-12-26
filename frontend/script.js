@@ -164,6 +164,16 @@ function connect() {
             return;
         }
 
+        if (data.action === 'shutdown') {
+            transcriptEl.textContent = 'The service has ended. Thank you! 🙏';
+            transcriptEl.classList.remove('waiting');
+            audioQueue = [];
+            audioEl.pause();
+            audioState = 'idle';
+            if (eventSource) { eventSource.close(); }
+            return;
+        }
+
         // Comando do operador: mutar todos
         if (data.action === 'mute') {
             audioEnabled = false;

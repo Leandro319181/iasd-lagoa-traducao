@@ -61,6 +61,8 @@
         .state-on      { background: #1f7a1f; color: #fff; }
         .state-off     { background: #8a1c1c; color: #fff; }
         .state-worship { background: #6b21a8; color: #fff; }
+        #shutdown-overlay { position: fixed; inset: 0; z-index: 9999; background: #0a0a0a; color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 1.6rem; padding: 24px; line-height: 1.5; }
+        #shutdown-overlay.hidden { display: none; }
     </style>
 </head>
 <body>
@@ -115,6 +117,7 @@
             <button id="btn-female" class="btn-neutral" onclick="setVoice('female')">👩 Voz Feminina</button>
             <button id="btn-male"   class="btn-neutral" onclick="setVoice('male')">👨 Voz Masculina</button>
             <button class="btn-danger" onclick="muteAll()" style="grid-column: span 2;">🔇 Mutar Todos os Membros</button>
+            <button id="btn-shutdown" class="btn-danger" onclick="endService()" style="grid-column: span 2; margin-top: 30px; font-size: 1.1rem; padding: 18px;">🛑 Terminar culto (enviar relatório e desligar)</button>
         </div>
     </section>
 
@@ -150,6 +153,10 @@
             <li style="color:#444; font-style:italic;">A aguardar traduções...</li>
         </ol>
     </section>
+
+    <div id="shutdown-overlay" class="hidden">
+        ✅ Tradução terminada — relatório enviado.<br>Já pode desligar o Mac.
+    </div>
 
     <script src="/static/operator.js"></script>
 </body>

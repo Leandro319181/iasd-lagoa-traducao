@@ -749,6 +749,35 @@ async def control_mute_all():
     return JSONResponse({"status": "muted"})
 
 
+_SHUTDOWN_EXIT_DELAY = 1.5
+
+
+async def _exit_soon():
+    await asyncio.sleep(_SHUTDOWN_EXIT_DELAY)
+    if _capture_stop_event:
+        _capture_stop_event.set()
+    os._exit(0)
+
+
+@app.post("/control/shutdown")
+async def control_shutdown():
+    """Envia o relatório do dia no Telegram e desliga o servidor."""
+    today = time.strftime("%Y-%m-%d")
+    report = await asyncio.to_thread(history.daily_report, today)
+    if report is not None:
+        msg = _format_daily_report(report)
+        await asyncio.to_thread(alerts.send, msg, wait=True)
+        await asyncio.to_thread(history.log_event, "report_sent", today)
+    else:
+        await asyncio.to_thread(alerts.send, "⏹ Culto terminado pelo operador.", wait=True)
+    await asyncio.to_thread(history.log_event, "shutdown", "operador")
+    shutdown_event = json.dumps({"action": "shutdown"})
+    broadcast(operator_clients, shutdown_event)
+    broadcast(clients, shutdown_event)
+    asyncio.create_task(_exit_soon())
+    return JSONResponse({"ok": True, "report_sent": report is not None})
+
+
 @app.post("/feedback")
 async def member_feedback(request: Request):
     """Recebe feedback de texto de um membro e envia ao operador via SSE."""

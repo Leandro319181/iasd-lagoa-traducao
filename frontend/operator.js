@@ -1,5 +1,6 @@
 var isPaused    = true;
 var isWorship   = false;
+var serverShutdown = false;
 var currentVoice = 'female';
 var MAX_SUBTITLES = 10;
 
@@ -8,6 +9,7 @@ var serverStatus  = document.getElementById('server-status');
 
 // --- Polling de status a cada 2s ---
 function pollStatus() {
+    if (serverShutdown) return;
     fetch('/status')
         .then(function (res) { return res.json(); })
         .then(function (data) {
@@ -50,6 +52,7 @@ function pollStatus() {
                 data.voice === 'male'   ? 'btn-success' : 'btn-neutral';
         })
         .catch(function () {
+            if (serverShutdown) return;
             document.getElementById('capture-status').textContent = '🔴 Sem resposta';
             serverStatus.textContent = 'Erro — servidor offline?';
             var banner = document.getElementById('state-banner');
@@ -82,6 +85,11 @@ function connect() {
 
         if (data.action === 'reload') {
             location.reload(true);
+            return;
+        }
+
+        if (data.action === 'shutdown') {
+            showShutdownOverlay();
             return;
         }
 
@@ -136,6 +144,7 @@ function connect() {
     };
 
     evtSource.onerror = function () {
+        if (serverShutdown) return;
         serverStatus.textContent = '⚫ SSE desconectado — a reconectar...';
         evtSource.close();
         setTimeout(connect, 3000);
@@ -227,6 +236,31 @@ function muteAll() {
         .then(function (res) { return res.json(); })
         .then(function () { alert('Todos os membros foram mutados.'); })
         .catch(function (err) { alert('Erro: ' + err.message); });
+}
+
+function showShutdownOverlay() {
+    serverShutdown = true;
+    var overlay = document.getElementById('shutdown-overlay');
+    if (overlay) { overlay.classList.remove('hidden'); }
+    if (evtSource) { evtSource.close(); }
+}
+
+function endService() {
+    if (!confirm('Terminar a tradução e enviar o relatório?')) return;
+    var responded = false;
+    fetch('/control/shutdown', { method: 'POST' })
+        .then(function (res) {
+            responded = true;
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            showShutdownOverlay();
+        })
+        .catch(function (err) {
+            if (responded || serverShutdown) {
+                showShutdownOverlay();
+            } else {
+                alert('Não foi possível terminar: ' + err.message);
+            }
+        });
 }
 
 // --- Seleção de Microfone ---
