@@ -134,6 +134,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_NO_CACHE_EXTS = (".html", ".js", ".css", ".json")
+_NO_CACHE_PATHS = {"/", "/operator", "/operador", "/setup", "/sw.js"}
+
+
+@app.middleware("http")
+async def no_cache_frontend_assets(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path in _NO_CACHE_PATHS or path.endswith(_NO_CACHE_EXTS):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 _frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
 if os.path.isdir(_frontend_dir):
     app.mount("/static", StaticFiles(directory=_frontend_dir), name="static")

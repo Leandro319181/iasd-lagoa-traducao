@@ -130,3 +130,19 @@ def test_apply_update_falha(client_v2):
         response = client_v2.post("/control/apply-update")
     assert response.status_code == 200
     assert response.json()["success"] is False
+
+
+def test_cache_control_frontend_assets(client_v2):
+    """Assets JS/HTML e rotas de página devolvem Cache-Control: no-cache; imagens não."""
+    res_js = client_v2.get("/static/operator.js")
+    assert res_js.status_code == 200
+    assert res_js.headers.get("cache-control") == "no-cache"
+
+    res_op = client_v2.get("/operador")
+    assert res_op.status_code == 200
+    assert res_op.headers.get("cache-control") == "no-cache"
+
+    res_img = client_v2.get("/static/icon-512.png")
+    assert res_img.status_code == 200
+    assert res_img.headers.get("cache-control") != "no-cache"
+    assert "cache-control" not in res_img.headers
