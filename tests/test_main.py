@@ -280,3 +280,21 @@ def test_shutdown_sem_relatorio_envia_mensagem_simples(client_v2, monkeypatch):
 
     time.sleep(0.05)
     assert exits == [0]
+
+
+def test_control_bloqueia_ip_remoto_e_permite_local(client_v2):
+    """Endpoints /control/ devolvem 403 para IPs remotos e funcionam no TestClient local."""
+    import main
+
+    async def remote_app(scope, receive, send):
+        scope = dict(scope, client=("192.168.1.50", 50000))
+        await main.app(scope, receive, send)
+
+    remote = TestClient(remote_app)
+    res_remote = remote.post("/control/pause")
+    assert res_remote.status_code == 403
+    assert res_remote.json() == {"error": "Apenas no computador da igreja"}
+
+    res_local = client_v2.post("/control/pause")
+    assert res_local.status_code == 200
+    assert res_local.json()["paused"] is True

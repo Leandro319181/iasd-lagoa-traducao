@@ -161,6 +161,21 @@ async def no_cache_frontend_assets(request: Request, call_next):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
+
+_LOCAL_CONTROL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+@app.middleware("http")
+async def restrict_control_to_localhost(request: Request, call_next):
+    if request.url.path.startswith("/control/"):
+        host = request.client.host if request.client else ""
+        if host not in _LOCAL_CONTROL_HOSTS:
+            return JSONResponse(
+                {"error": "Apenas no computador da igreja"},
+                status_code=403,
+            )
+    return await call_next(request)
+
 _frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
 if os.path.isdir(_frontend_dir):
     app.mount("/static", StaticFiles(directory=_frontend_dir), name="static")
