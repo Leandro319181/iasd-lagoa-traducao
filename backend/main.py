@@ -6,6 +6,7 @@ import time
 import traceback
 import queue as sync_queue
 import json
+import re
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -53,6 +54,17 @@ is_paused: bool = True   # inicia parado — operador clica "Iniciar" pra começ
 worship_mode: bool = False
 _worship_task = None
 WORSHIP_MAX_SECONDS = int(os.getenv("WORSHIP_MAX_MINUTES", "10")) * 60
+def _parse_hhmm(env_name: str, default: str) -> str:
+    val = os.getenv(env_name, default)
+    if not re.match(r"^\d{2}:\d{2}$", val):
+        print(f"[CONFIG] ⚠️ {env_name}='{val}' inválido (use HH:MM); a usar '{default}'.")
+        return default
+    return val
+
+
+REPORT_TIME: str = _parse_hhmm("REPORT_TIME", "13:05")
+REPORT_EARLIEST: str = _parse_hhmm("REPORT_EARLIEST", "12:45")
+_WEEKDAYS_PT = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
 _capture_stop_event = None
 _restart_lock = asyncio.Lock()
 stats: dict = {
@@ -94,6 +106,7 @@ async def lifespan(app: FastAPI):
     print("Iniciando servidor de tradução IASD...")
     set_local_model_name(WHISPER_MODEL)
     history.init_db("logs/historico.db")
+    await asyncio.to_thread(history.log_event, "server_start")
     # Inicializar Groq Whisper para transcrição de alta qualidade
     if GROQ_API_KEY:
         groq_transcription_ok = init_groq_transcriber(GROQ_API_KEY)
@@ -109,6 +122,7 @@ async def lifespan(app: FastAPI):
     process_task.add_done_callback(_on_process_loop_done)
     cleanup_task = asyncio.create_task(cleanup_loop())
     tts_task = asyncio.create_task(tts_loop())
+    report_task = asyncio.create_task(daily_report_loop())
     alerts.send(
         "✅ Servidor arrancou\n"
         f"Versão: {alerts.git_version()}\n"
@@ -123,6 +137,7 @@ async def lifespan(app: FastAPI):
     process_task.cancel()
     cleanup_task.cancel()
     tts_task.cancel()
+    report_task.cancel()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -318,6 +333,93 @@ async def cleanup_loop():
             audio_files.pop(audio_id, None)
 
 
+def _format_daily_report(report: dict, late: bool = False) -> str:
+    """Formata o relatório diário do culto para o Telegram, omitindo linhas a 0."""
+    from datetime import datetime
+    dt_day = datetime.strptime(report["date"], "%Y-%m-%d")
+    weekday = _WEEKDAYS_PT[dt_day.weekday()]
+    suffix = " (atrasado)" if late else ""
+    lines = [f"📊 Relatório do culto — {weekday} {dt_day.strftime('%d/%m')}{suffix}"]
+
+    first_ok = report.get("first_ok")
+    last_ok = report.get("last_ok")
+    if first_ok and last_ok:
+        dt_first = datetime.strptime(first_ok, "%Y-%m-%d %H:%M:%S")
+        dt_last = datetime.strptime(last_ok, "%Y-%m-%d %H:%M:%S")
+        dur_min = max(0, int((dt_last - dt_first).total_seconds() // 60))
+        hours, mins = divmod(dur_min, 60)
+        lines.append(
+            f"⏱ Tradução: {dt_first.strftime('%H:%M')} → {dt_last.strftime('%H:%M')} ({hours}h{mins:02d})"
+        )
+
+    peak = report.get("peak_members", 0)
+    if peak:
+        lines.append(f"👥 Pico de irmãos: {peak}")
+
+    lines.append(f"✅ Blocos traduzidos: {report.get('ok', 0)}")
+
+    whisper_fb = report.get("whisper_fallbacks", 0)
+    if whisper_fb:
+        lines.append(f"🔁 Refeitos com Whisper: {whisper_fb}")
+
+    lost = report.get("translation_failed", 0)
+    if lost:
+        lines.append(f"❌ Perdidos: {lost}")
+
+    filtered = report.get("filtered", 0)
+    if filtered:
+        lines.append(f"🌫 Ruído/alucinações filtrados: {filtered}")
+
+    tts_fail = report.get("tts_failures", 0)
+    if tts_fail:
+        lines.append(f"🔇 Sem voz: {tts_fail} (falhas ou saltados por atraso)")
+
+    worship_count = report.get("worship_count", 0)
+    if worship_count:
+        worship_min = report.get("worship_minutes", 0)
+        lines.append(f"🎵 Louvor: {worship_count} vezes, {worship_min} min no total")
+
+    starts = report.get("server_starts", 0)
+    if starts:
+        lines.append(f"🔄 Arranques do servidor: {starts}")
+
+    top_errors = report.get("top_errors") or []
+    if top_errors:
+        lines.append("")
+        lines.append("Motivos das falhas:")
+        for reason, count in top_errors:
+            lines.append(f"• {reason} ({count})")
+
+    return "\n".join(lines)
+
+
+async def _send_daily_report(date_str: str):
+    """Calcula e envia o relatório do dia date_str se ainda não foi enviado."""
+    report = await asyncio.to_thread(history.daily_report, date_str)
+    if report is not None:
+        late = date_str != time.strftime("%Y-%m-%d")
+        msg = _format_daily_report(report, late=late)
+        alerts.send(msg)
+        await asyncio.to_thread(history.log_event, "report_sent", date_str)
+
+
+async def daily_report_loop():
+    """Envia relatórios atrasados no arranque e o relatório do dia após REPORT_TIME."""
+    try:
+        today = time.strftime("%Y-%m-%d")
+        for pending_date in await asyncio.to_thread(history.pending_report_dates, today):
+            await _send_daily_report(pending_date)
+    except Exception as e:
+        print(f"[RELATÓRIO] ❌ Erro ao verificar relatórios atrasados: {e}")
+    while True:
+        await asyncio.sleep(60)
+        try:
+            if time.strftime("%H:%M") >= REPORT_TIME:
+                await _send_daily_report(time.strftime("%Y-%m-%d"))
+        except Exception as e:
+            print(f"[RELATÓRIO] ❌ Erro no envio diário: {e}")
+
+
 # --- Páginas ---
 
 @app.get("/")
@@ -379,13 +481,17 @@ async def _auto_stop_after_delay():
         await asyncio.sleep(AUTO_STOP_DELAY)
         if len(clients) == 0 and not is_paused:
             _pause_translation("auto: sem membros há 3 min")
-            alerts.send(_build_summary("⏸ Tradução pausou sozinha (sem irmãos há 3 min). Resumo:"))
+            if time.strftime("%H:%M") >= REPORT_EARLIEST:
+                asyncio.create_task(_send_daily_report(time.strftime("%Y-%m-%d")))
+            else:
+                alerts.send(_build_summary("⏸ Tradução pausou sozinha (sem irmãos há 3 min). Resumo:"))
     except asyncio.CancelledError:
         pass
 
 
 def _on_member_connected():
     global _auto_stop_task
+    history.log_event("members", str(len(clients)))
     if _auto_stop_task is not None and not _auto_stop_task.done():
         _auto_stop_task.cancel()
         print("[AUTO] Membro voltou — paragem automática cancelada")
@@ -518,6 +624,7 @@ def _stop_worship():
     event = json.dumps({"action": "worship", "on": False, "paused": is_paused})
     broadcast(clients, event)
     broadcast(operator_clients, event)
+    history.log_event("worship_off")
 
 
 async def _worship_timeout():
@@ -540,6 +647,7 @@ async def control_worship(request: Request):
         worship_mode = True
         translator.reset_context()
         _drain_audio_queue()
+        await asyncio.to_thread(history.log_event, "worship_on")
         event = json.dumps({"action": "worship", "on": True})
         broadcast(clients, event)
         broadcast(operator_clients, event)

@@ -132,6 +132,70 @@ def test_apply_update_falha(client_v2):
     assert response.json()["success"] is False
 
 
+def test_format_daily_report_omite_linhas_a_zero(tmp_path):
+    """A mensagem do relatório diário omite linhas a 0 (exceto Blocos traduzidos)."""
+    import sqlite3
+    import history
+    import main
+
+    db = str(tmp_path / "logs" / "h.db")
+    history.init_db(db)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "INSERT INTO blocks (seq, created_at, pt_text, en_text, status, has_audio, error) "
+        "VALUES (1, '2026-04-12 09:30:00', 'Olá', 'Hello', 'ok', 1, NULL)"
+    )
+    conn.execute(
+        "INSERT INTO blocks (seq, created_at, pt_text, en_text, status, has_audio, error) "
+        "VALUES (2, '2026-04-12 11:05:00', 'Amém', 'Amen', 'ok', 1, NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+    rep = history.daily_report("2026-04-12")
+    msg = main._format_daily_report(rep)
+
+    assert "📊 Relatório do culto — Dom 12/04" in msg
+    assert "⏱ Tradução: 09:30 → 11:05 (1h35)" in msg
+    assert "✅ Blocos traduzidos: 2" in msg
+    assert "👥 Pico de irmãos" not in msg
+    assert "🔁 Refeitos com Whisper" not in msg
+    assert "❌ Perdidos" not in msg
+    assert "🌫 Ruído/alucinações filtrados" not in msg
+    assert "🔇 Sem voz" not in msg
+    assert "🎵 Louvor" not in msg
+    assert "🔄 Arranques do servidor" not in msg
+    assert "Motivos das falhas" not in msg
+
+
+def test_format_daily_report_mantem_blocos_traduzidos_quando_zero():
+    """Mesmo com 0 blocos traduzidos, a linha 'Blocos traduzidos' aparece."""
+    import main
+
+    msg = main._format_daily_report({
+        "date": "2026-04-12",
+        "ok": 0,
+        "whisper_fallbacks": 0,
+        "translation_failed": 2,
+        "filtered": 0,
+        "tts_failures": 0,
+        "first_ok": None,
+        "last_ok": None,
+        "top_errors": [("Timeout", 2)],
+        "server_starts": 1,
+        "peak_members": 0,
+        "worship_count": 0,
+        "worship_minutes": 0,
+    })
+
+    assert "✅ Blocos traduzidos: 0" in msg
+    assert "❌ Perdidos: 2" in msg
+    assert "🔄 Arranques do servidor: 1" in msg
+    assert "Motivos das falhas:\n• Timeout (2)" in msg
+    assert "⏱ Tradução" not in msg
+    assert "👥 Pico de irmãos" not in msg
+
+
 def test_cache_control_frontend_assets(client_v2):
     """Assets JS/HTML e rotas de página devolvem Cache-Control: no-cache; imagens não."""
     res_js = client_v2.get("/static/operator.js")

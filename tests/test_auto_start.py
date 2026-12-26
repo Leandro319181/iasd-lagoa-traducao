@@ -77,11 +77,33 @@ async def test_operador_inicia_sem_membros_pausa_apos_atraso(monkeypatch):
 async def test_pausa_automatica_envia_resumo(monkeypatch):
     enviados = []
     monkeypatch.setattr(main, "AUTO_STOP_DELAY", 0.05)
+    monkeypatch.setattr(main, "REPORT_EARLIEST", "12:00")
+    monkeypatch.setattr(main.time, "strftime", lambda fmt: "11:00" if fmt == "%H:%M" else "2026-04-12")
     monkeypatch.setattr(main.alerts, "send", lambda msg, **kw: enviados.append(msg))
     q = _liga()
     _desliga(q)
     await asyncio.sleep(0.15)
     assert any("Resumo:" in msg and "Blocos traduzidos" in msg for msg in enviados)
+
+
+@pytest.mark.asyncio
+async def test_pausa_automatica_depois_de_report_earliest_envia_relatorio(monkeypatch):
+    enviados = []
+    chamados = []
+    monkeypatch.setattr(main, "AUTO_STOP_DELAY", 0.05)
+    monkeypatch.setattr(main, "REPORT_EARLIEST", "12:00")
+    monkeypatch.setattr(main.time, "strftime", lambda fmt: "12:30" if fmt == "%H:%M" else "2026-04-12")
+    monkeypatch.setattr(main.alerts, "send", lambda msg, **kw: enviados.append(msg))
+
+    async def fake_send(date_str):
+        chamados.append(date_str)
+
+    monkeypatch.setattr(main, "_send_daily_report", fake_send)
+    q = _liga()
+    _desliga(q)
+    await asyncio.sleep(0.15)
+    assert chamados == ["2026-04-12"]
+    assert not any("Resumo:" in msg for msg in enviados)
 
 
 def test_drain_audio_queue_apaga_ficheiros_wav(tmp_path):
